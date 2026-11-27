@@ -47,7 +47,6 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -86,7 +85,6 @@ class SessionHistoryIntegrationTest {
     @Autowired HotelSkillService skills;
     @MockBean ChatModel chatModel;
     @MockBean UserPreferenceMemory memory;
-    private final AtomicInteger toolCallIds = new AtomicInteger();
 
     @BeforeEach
     void resetModel() {
@@ -935,18 +933,6 @@ class SessionHistoryIntegrationTest {
                         .content(json.writeValueAsString(java.util.Map.of("userId", user, "text", text))))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         return json.readTree(response);
-    }
-
-    private ChatResponse requirementTool(String text) throws Exception {
-        return toolCallResponse("requirement_analysis", json.writeValueAsString(Map.of("text", text)));
-    }
-
-    private ChatResponse toolCallResponse(String name, String arguments) {
-        AssistantMessage assistant = AssistantMessage.builder()
-                .toolCalls(List.of(new AssistantMessage.ToolCall(
-                        "integration-tool-" + toolCallIds.incrementAndGet(), "function", name, arguments)))
-                .build();
-        return new ChatResponse(List.of(new Generation(assistant)));
     }
 
     private ChatResponse textResponse(String text) {

@@ -41,37 +41,26 @@ const stateLabels = {
 }
 const observationStatusLabels = {
   SUCCESS: '成功',
-  PARTIAL: '部分完成',
   ERROR: '失败',
   NO_INVENTORY: '无库存',
   NO_FILTER_MATCH: '无筛选匹配',
-  NO_HARD_CONSTRAINT_MATCH: '无硬条件匹配',
   NO_RESULTS: '无结果',
-  NO_CANDIDATES: '无候选酒店',
-  NO_MATCHES: '无符合项',
-  MATCHES: '符合条件',
-  AMAP_MCP: '高德路线已返回',
   UNAVAILABLE: '不可用',
   VERIFIED: '已复核',
-  REJECTED: '复核未通过',
-  NOT_APPLICABLE: '不适用',
   AWAITING_USER_CONFIRMATION: '等待用户确认',
   CANDIDATES_AVAILABLE: '存在可订候选',
-  HARD_FILTERED: '已完成硬条件过滤',
 }
 const observationToolLabels = {
   requirement_analysis: '需求分析',
   memory_fetch: '长期偏好读取',
   hotel_list: '酒店与房型查询',
   distance_calculation: '高德路线查询',
-  reviews_extraction: '酒店评价提取',
   review_matching: '酒店评价匹配',
   multiple_ranking: '候选排序',
   recommendation_validation: '最终推荐复核',
   condition_relax: '条件放宽确认',
   recommendation_duration: '本轮处理耗时',
   visited_nodes: '本会话经过的节点',
-  'spring-ai-alibaba-react-agent': 'ReAct 智能体',
 }
 const englishStateLabels = {
   CONNECTING: 'Connecting', COLLECTING_REQUIREMENTS: 'Collecting requirements', SEARCHING: 'Searching',
@@ -79,22 +68,17 @@ const englishStateLabels = {
   RECOMMENDED: 'Recommendations ready', ERROR: 'Error',
 }
 const englishStatusLabels = {
-  SUCCESS: 'Success', PARTIAL: 'Partial', ERROR: 'Error', NO_INVENTORY: 'No inventory',
-  NO_FILTER_MATCH: 'No filter matches', NO_HARD_CONSTRAINT_MATCH: 'No hard-condition matches',
-  NO_RESULTS: 'No results', NO_CANDIDATES: 'No candidates', NO_MATCHES: 'No matches',
-  MATCHES: 'Matches', AMAP_MCP: 'Amap routes returned', UNAVAILABLE: 'Unavailable',
-  VERIFIED: 'Verified', REJECTED: 'Verification failed', NOT_APPLICABLE: 'Not applicable',
-  AWAITING_USER_CONFIRMATION: 'Awaiting confirmation', CANDIDATES_AVAILABLE: 'Candidates available',
-  HARD_FILTERED: 'Hard conditions filtered',
+  SUCCESS: 'Success', ERROR: 'Error', NO_INVENTORY: 'No inventory',
+  NO_FILTER_MATCH: 'No filter matches', NO_RESULTS: 'No results', UNAVAILABLE: 'Unavailable',
+  VERIFIED: 'Verified', AWAITING_USER_CONFIRMATION: 'Awaiting confirmation',
+  CANDIDATES_AVAILABLE: 'Candidates available',
 }
 const englishToolLabels = {
   requirement_analysis: 'Requirement analysis', memory_fetch: 'Long-term preferences',
   hotel_list: 'Hotel and room search', distance_calculation: 'Amap route search',
-  reviews_extraction: 'Review extraction', review_matching: 'Review matching',
-  multiple_ranking: 'Candidate ranking', recommendation_validation: 'Recommendation verification',
-  condition_relax: 'Condition adjustment', recommendation_duration: 'Turn processing time',
-  visited_nodes: 'Nodes visited',
-  'spring-ai-alibaba-react-agent': 'ReAct agent',
+  review_matching: 'Review matching', multiple_ranking: 'Candidate ranking',
+  recommendation_validation: 'Recommendation verification', condition_relax: 'Condition adjustment',
+  recommendation_duration: 'Turn processing time', visited_nodes: 'Nodes visited',
 }
 const translations = {
   zh: {
