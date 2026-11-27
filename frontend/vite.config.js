@@ -5,7 +5,11 @@ export default defineConfig({
   plugins: [vue()],
   server: {
     proxy: {
-      '/api': process.env.VITE_API_TARGET || 'http://localhost:8080',
+      '/api': {
+        target: process.env.VITE_API_TARGET || 'http://localhost:8080',
+        timeout: 0,
+        proxyTimeout: 0,
+      },
     },
   },
 })

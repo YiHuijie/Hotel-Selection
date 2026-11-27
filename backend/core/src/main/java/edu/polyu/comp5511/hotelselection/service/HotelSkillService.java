@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 @Service
@@ -38,11 +39,11 @@ public class HotelSkillService {
             "restaurant", "taxi_service", "meeting_room", "accessibility", "hair_dryer", "towels");
     private static final Set<String> TRANSPORT_MODES = Set.of("walking", "driving", "transit", "cycling");
     private static final Set<String> CLEARABLE_FIELDS = Set.of(
-            "city", "checkIn", "checkOut", "maxPricePerNight", "preferredMaxPricePerNight",
-            "minPricePerNight", "preferredMinPricePerNight", "secondaryMinPricePerNight",
-            "secondaryMaxPricePerNight", "requiredAmenities", "preferredAmenities",
+            "city", "checkIn", "checkOut", "maxPricePerNight", "generalMaxPricePerNight",
+            "minPricePerNight", "generalMinPricePerNight", "secondaryMinPricePerNight",
+            "secondaryMaxPricePerNight", "requiredAmenities", "generalAmenities",
             "secondaryAmenities", "unverifiedAmenities", "priorityReviewPreferences", "secondaryReviewPreferences",
-            "origin", "transportModes", "reviewPreferences");
+            "destination", "transportModes", "generalReviewPreferences");
 
     private final HotelMapper hotelMapper;
     private final RoomOfferMapper roomOfferMapper;
@@ -62,6 +63,10 @@ public class HotelSkillService {
 
     public boolean isSupportedAmenity(String value) {
         return value != null && AMENITIES.contains(value.strip().toLowerCase(Locale.ROOT));
+    }
+
+    public Optional<String> normalizeCity(String value) {
+        return ChinaCities.normalize(value);
     }
 
     public RequirementUpdateResult applyRequirementAnalysis(AgentSession session, RequirementAnalysisInput input) {
@@ -127,21 +132,21 @@ public class HotelSkillService {
         if (clearFields.contains("maxPricePerNight")) {
             requirements.setMaxPricePerNight(null);
         }
-        if (input.preferredMaxPricePerNight() != null) {
-            requirements.setPreferredMaxPricePerNight(
-                    positive(input.preferredMaxPricePerNight(), "偏好预算"));
+        if (input.generalMaxPricePerNight() != null) {
+            requirements.setGeneralMaxPricePerNight(
+                    positive(input.generalMaxPricePerNight(), "一般最高预算"));
         }
-        if (clearFields.contains("preferredMaxPricePerNight")) {
-            requirements.setPreferredMaxPricePerNight(null);
+        if (clearFields.contains("generalMaxPricePerNight")) {
+            requirements.setGeneralMaxPricePerNight(null);
         }
         if (input.minPricePerNight() != null) {
             requirements.setMinPricePerNight(positive(input.minPricePerNight(), "最低预算"));
         }
         if (clearFields.contains("minPricePerNight")) requirements.setMinPricePerNight(null);
-        if (input.preferredMinPricePerNight() != null) {
-            requirements.setPreferredMinPricePerNight(positive(input.preferredMinPricePerNight(), "一般最低预算"));
+        if (input.generalMinPricePerNight() != null) {
+            requirements.setGeneralMinPricePerNight(positive(input.generalMinPricePerNight(), "一般最低预算"));
         }
-        if (clearFields.contains("preferredMinPricePerNight")) requirements.setPreferredMinPricePerNight(null);
+        if (clearFields.contains("generalMinPricePerNight")) requirements.setGeneralMinPricePerNight(null);
         if (input.secondaryMinPricePerNight() != null) {
             requirements.setSecondaryMinPricePerNight(positive(input.secondaryMinPricePerNight(), "次要最低预算"));
         }
@@ -153,23 +158,23 @@ public class HotelSkillService {
         if (input.preferNearTransit() != null) {
             requirements.setPreferNearTransit(input.preferNearTransit());
         }
-        if (input.origin() != null) {
-            requirements.setOrigin(blankToNull(input.origin()));
+        if (input.destination() != null) {
+            requirements.setDestination(blankToNull(input.destination()));
         }
-        if (clearFields.contains("origin")) {
-            requirements.setOrigin(null);
+        if (clearFields.contains("destination")) {
+            requirements.setDestination(null);
         }
         if (input.requiredAmenities() != null) {
             replaceAmenities(requirements.getRequiredAmenities(), input.requiredAmenities());
         }
         if (clearFields.contains("requiredAmenities")) requirements.getRequiredAmenities().clear();
-        if (input.reviewPreferences() != null) {
-            replaceReviewPreferences(requirements.getReviewPreferences(), input.reviewPreferences());
+        if (input.generalReviewPreferences() != null) {
+            replaceReviewPreferences(requirements.getGeneralReviewPreferences(), input.generalReviewPreferences());
         }
-        if (input.preferredAmenities() != null) {
-            replacePreferredAmenities(requirements, input.preferredAmenities());
+        if (input.generalAmenities() != null) {
+            replaceGeneralAmenities(requirements, input.generalAmenities());
         }
-        if (clearFields.contains("preferredAmenities")) requirements.getPreferredAmenities().clear();
+        if (clearFields.contains("generalAmenities")) requirements.getGeneralAmenities().clear();
         if (input.secondaryAmenities() != null) {
             List<String> secondary = normalizeReviewPreferences(input.secondaryAmenities());
             requirements.getSecondaryAmenities().clear();
@@ -185,8 +190,8 @@ public class HotelSkillService {
             replaceReviewPreferences(requirements.getSecondaryReviewPreferences(), input.secondaryReviewPreferences());
         }
         if (clearFields.contains("secondaryReviewPreferences")) requirements.getSecondaryReviewPreferences().clear();
-        if (clearFields.contains("reviewPreferences")) {
-            requirements.getReviewPreferences().clear();
+        if (clearFields.contains("generalReviewPreferences")) {
+            requirements.getGeneralReviewPreferences().clear();
         }
         if (input.transportModes() != null) {
             replaceTransportModes(requirements.getTransportModes(), input.transportModes());
@@ -194,10 +199,10 @@ public class HotelSkillService {
         if (clearFields.contains("transportModes")) {
             requirements.getTransportModes().clear();
         }
-        if (requirements.getOrigin() != null && requirements.getTransportModes().isEmpty()) {
+        if (requirements.getDestination() != null && requirements.getTransportModes().isEmpty()) {
             requirements.getTransportModes().addAll(List.of("walking", "driving", "transit"));
         }
-        requirements.getPreferredAmenities().removeAll(requirements.getRequiredAmenities());
+        requirements.getGeneralAmenities().removeAll(requirements.getRequiredAmenities());
 
         List<String> missing = new ArrayList<>();
         if (requirements.getCity() == null) {
@@ -217,8 +222,8 @@ public class HotelSkillService {
         if (dateQuestion != null) {
             question = question == null ? dateQuestion : dateQuestion + " " + question;
         }
-        BigDecimal minimum = maximum(requirements.getMinPricePerNight(), requirements.getPreferredMinPricePerNight());
-        BigDecimal maximum = minimum(requirements.getMaxPricePerNight(), requirements.getPreferredMaxPricePerNight());
+        BigDecimal minimum = maximum(requirements.getMinPricePerNight(), requirements.getGeneralMinPricePerNight());
+        BigDecimal maximum = minimum(requirements.getMaxPricePerNight(), requirements.getGeneralMaxPricePerNight());
         if ((minimum != null && maximum != null && minimum.compareTo(maximum) > 0)
                 || (requirements.getSecondaryMinPricePerNight() != null
                 && requirements.getSecondaryMaxPricePerNight() != null
@@ -270,23 +275,21 @@ public class HotelSkillService {
         List<HotelCandidate> eligible = workflowCandidates(inventory, requirements, conditions, true);
         List<HotelCandidate> unknown = workflowCandidates(inventory, requirements, conditions, null);
         List<WorkflowRelaxationOption> options = new ArrayList<>();
-        if (eligible.size() < 3) {
-            for (WorkflowCondition ignored : conditions) {
-                List<HotelCandidate> alternate = inventory.stream()
-                        .map(candidate -> new HotelCandidate(candidate.hotel(), candidate.roomOffers().stream()
-                                .filter(room -> Boolean.FALSE.equals(workflowConditionMatches(
-                                        candidate.hotel(), room, requirements, ignored)))
-                                .filter(room -> Boolean.TRUE.equals(workflowMatch(
-                                        candidate.hotel(), room, requirements, conditions, ignored)))
-                                .toList()))
-                        .filter(candidate -> !candidate.roomOffers().isEmpty())
-                        .toList();
-                Set<Long> hotelIds = new HashSet<>();
-                eligible.forEach(candidate -> hotelIds.add(candidate.hotel().id()));
-                alternate.forEach(candidate -> hotelIds.add(candidate.hotel().id()));
-                if (hotelIds.size() > eligible.size()) {
-                    options.add(new WorkflowRelaxationOption(ignored.kind(), ignored.amenity(), hotelIds.size()));
-                }
+        for (WorkflowCondition ignored : conditions) {
+            List<HotelCandidate> alternate = inventory.stream()
+                    .map(candidate -> new HotelCandidate(candidate.hotel(), candidate.roomOffers().stream()
+                            .filter(room -> Boolean.FALSE.equals(workflowConditionMatches(
+                                    candidate.hotel(), room, requirements, ignored)))
+                            .filter(room -> Boolean.TRUE.equals(workflowMatch(
+                                    candidate.hotel(), room, requirements, conditions, ignored)))
+                            .toList()))
+                    .filter(candidate -> !candidate.roomOffers().isEmpty())
+                    .toList();
+            Set<Long> hotelIds = new HashSet<>();
+            eligible.forEach(candidate -> hotelIds.add(candidate.hotel().id()));
+            alternate.forEach(candidate -> hotelIds.add(candidate.hotel().id()));
+            if (hotelIds.size() > eligible.size()) {
+                options.add(new WorkflowRelaxationOption(ignored.kind(), ignored.amenity(), hotelIds.size()));
             }
         }
         return new WorkflowFilterResult(eligible, unknown, List.copyOf(options));
@@ -297,18 +300,18 @@ public class HotelSkillService {
         if (requirements.getMaxPricePerNight() != null) {
             conditions.add(new WorkflowCondition("priorityPrice", null));
         }
-        if (requirements.getPreferredMaxPricePerNight() != null) {
+        if (requirements.getGeneralMaxPricePerNight() != null) {
             conditions.add(new WorkflowCondition("generalPrice", null));
         }
         if (requirements.getMinPricePerNight() != null) {
             conditions.add(new WorkflowCondition("priorityMinPrice", null));
         }
-        if (requirements.getPreferredMinPricePerNight() != null) {
+        if (requirements.getGeneralMinPricePerNight() != null) {
             conditions.add(new WorkflowCondition("generalMinPrice", null));
         }
         requirements.getRequiredAmenities().forEach(amenity ->
                 conditions.add(new WorkflowCondition("priorityAmenity", amenity)));
-        requirements.getPreferredAmenities().forEach(amenity ->
+        requirements.getGeneralAmenities().forEach(amenity ->
                 conditions.add(new WorkflowCondition("generalAmenity", amenity)));
         return conditions;
     }
@@ -342,12 +345,12 @@ public class HotelSkillService {
         return switch (condition.kind()) {
             case "priorityPrice", "generalPrice" -> {
                 BigDecimal limit = "priorityPrice".equals(condition.kind())
-                        ? requirements.getMaxPricePerNight() : requirements.getPreferredMaxPricePerNight();
+                        ? requirements.getMaxPricePerNight() : requirements.getGeneralMaxPricePerNight();
                 yield room.pricePerNight() == null ? null : room.pricePerNight().compareTo(limit) <= 0;
             }
             case "priorityMinPrice", "generalMinPrice" -> {
                 BigDecimal limit = "priorityMinPrice".equals(condition.kind())
-                        ? requirements.getMinPricePerNight() : requirements.getPreferredMinPricePerNight();
+                        ? requirements.getMinPricePerNight() : requirements.getGeneralMinPricePerNight();
                 yield room.pricePerNight() == null ? null : room.pricePerNight().compareTo(limit) >= 0;
             }
             case "priorityAmenity", "generalAmenity" -> amenityAvailability(hotel, room, condition.amenity());
@@ -440,10 +443,10 @@ public class HotelSkillService {
             DistanceCalculationInput input,
             List<HotelCandidate> candidates) {
         Requirements requirements = session.getRequirements();
-        if (input == null || requirements.getOrigin() == null || requirements.getTransportModes().isEmpty()
-                || !requirements.getOrigin().equals(input.origin())
+        if (input == null || requirements.getDestination() == null || requirements.getTransportModes().isEmpty()
+                || !requirements.getDestination().equals(input.destination())
                 || !requirements.getTransportModes().equals(input.transportModes())) {
-            throw badRequest("路线查询必须使用当前结构化需求中明确提供的起点和交通方式。");
+            throw badRequest("路线查询必须使用当前结构化需求中明确提供的目的地和交通方式。");
         }
         List<Hotel> hotels = candidates.stream().map(HotelCandidate::hotel).toList();
         if (hotels.isEmpty()) {
@@ -451,7 +454,7 @@ public class HotelSkillService {
         }
         try {
             List<DistanceEstimate> providerResults = distanceProvider.getRoutes(
-                    requirements.getOrigin(), requirements.getCity(), requirements.getTransportModes(), hotels);
+                    requirements.getDestination(), requirements.getCity(), requirements.getTransportModes(), hotels);
             if (providerResults == null) {
                 throw new DistanceProviderException("距离服务未返回结果。");
             }
@@ -646,7 +649,13 @@ public class HotelSkillService {
         List<String> satisfied = new ArrayList<>();
         List<String> unmet = new ArrayList<>();
         List<String> unknown = new ArrayList<>();
-        BigDecimal preferredBudget = requirements.getPreferredMaxPricePerNight();
+        addPricePreferenceEvidence(satisfied, unmet, unknown, "优先最高价格",
+                requirements.getMaxPricePerNight(), room.pricePerNight(), true);
+        addPricePreferenceEvidence(satisfied, unmet, unknown, "优先最低价格",
+                requirements.getMinPricePerNight(), room.pricePerNight(), false);
+        requirements.getRequiredAmenities().forEach(amenity ->
+                addAmenityPreferenceEvidence(satisfied, unmet, unknown, "优先设施：", hotel, room, amenity));
+        BigDecimal preferredBudget = requirements.getGeneralMaxPricePerNight();
         if (preferredBudget != null) {
             if (room.pricePerNight() == null) {
                 unknown.add("偏好预算：房价数据未知");
@@ -659,7 +668,7 @@ public class HotelSkillService {
             }
         }
         addPricePreferenceEvidence(satisfied, unmet, unknown, "一般最低价格",
-                requirements.getPreferredMinPricePerNight(), room.pricePerNight(), false);
+                requirements.getGeneralMinPricePerNight(), room.pricePerNight(), false);
         addPricePreferenceEvidence(satisfied, unmet, unknown, "次要最低价格",
                 requirements.getSecondaryMinPricePerNight(), room.pricePerNight(), false);
         addPricePreferenceEvidence(satisfied, unmet, unknown, "次要最高价格",
@@ -667,24 +676,12 @@ public class HotelSkillService {
         if (requirements.isPreferNearTransit()) {
             unknown.add("靠近公共交通：缺少可核验的站点距离数据");
         }
-        requirements.getPreferredAmenities().forEach(amenity -> {
-            String label = "偏好设施：" + amenityLabel(amenity);
-            Boolean available = amenityAvailability(hotel, room, amenity);
-            if (available == null) {
-                unknown.add(label + "（数据未知）");
-            } else if (available) {
-                satisfied.add(label);
-            } else {
-                unmet.add(label);
-            }
-        });
-        requirements.getSecondaryAmenities().forEach(amenity -> {
-            String label = "次要设施偏好：" + amenityLabel(amenity);
-            Boolean available = amenityAvailability(hotel, room, amenity);
-            if (available == null) unknown.add(label + "（数据未知）");
-            else if (available) satisfied.add(label);
-            else unmet.add(label);
-        });
+        requirements.getGeneralAmenities().forEach(amenity ->
+                addAmenityPreferenceEvidence(satisfied, unmet, unknown, "偏好设施：", hotel, room, amenity));
+        requirements.getSecondaryAmenities().forEach(amenity ->
+                addAmenityPreferenceEvidence(satisfied, unmet, unknown, "次要设施偏好：", hotel, room, amenity));
+        requirements.getUnverifiedAmenities().forEach(amenity ->
+                unknown.add("无法识别的设施：" + amenity + "（未知）"));
         return new PreferenceEvidence(List.copyOf(satisfied), List.copyOf(unmet), List.copyOf(unknown));
     }
 
@@ -698,6 +695,19 @@ public class HotelSkillService {
         boolean matches = maximum ? price.compareTo(limit) <= 0 : price.compareTo(limit) >= 0;
         String evidence = label + "：" + limit.toPlainString() + "（房价 " + price.toPlainString() + "）";
         (matches ? satisfied : unmet).add(evidence);
+    }
+
+    private void addAmenityPreferenceEvidence(List<String> satisfied, List<String> unmet, List<String> unknown,
+            String prefix, Hotel hotel, RoomOffer room, String amenity) {
+        String label = prefix + amenityLabel(amenity);
+        Boolean available = amenityAvailability(hotel, room, amenity);
+        if (available == null) {
+            unknown.add(label + "（数据未知）");
+        } else if (available) {
+            satisfied.add(label);
+        } else {
+            unmet.add(label);
+        }
     }
 
     private String amenityLabel(String amenity) {
@@ -783,7 +793,7 @@ public class HotelSkillService {
         target.addAll(normalized);
     }
 
-    private void replacePreferredAmenities(Requirements requirements, List<String> requested) {
+    private void replaceGeneralAmenities(Requirements requirements, List<String> requested) {
         List<String> normalized = normalizeReviewPreferences(requested);
         List<String> supported = normalized.stream()
                 .map(value -> value.toLowerCase(Locale.ROOT))
@@ -794,16 +804,16 @@ public class HotelSkillService {
                 .filter(value -> !AMENITIES.contains(value.toLowerCase(Locale.ROOT)))
                 .toList();
         if (reviewPreferences.isEmpty()) {
-            replaceAmenities(requirements.getPreferredAmenities(), supported);
+            replaceAmenities(requirements.getGeneralAmenities(), supported);
         } else {
             supported.forEach(value -> {
-                if (!requirements.getPreferredAmenities().contains(value)) {
-                    requirements.getPreferredAmenities().add(value);
+                if (!requirements.getGeneralAmenities().contains(value)) {
+                    requirements.getGeneralAmenities().add(value);
                 }
             });
             reviewPreferences.forEach(value -> {
-                if (!requirements.getReviewPreferences().contains(value)) {
-                    requirements.getReviewPreferences().add(value);
+                if (!requirements.getGeneralReviewPreferences().contains(value)) {
+                    requirements.getGeneralReviewPreferences().add(value);
                 }
             });
         }

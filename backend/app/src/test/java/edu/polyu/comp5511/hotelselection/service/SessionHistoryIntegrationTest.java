@@ -2,13 +2,16 @@ package edu.polyu.comp5511.hotelselection.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import edu.polyu.comp5511.hotelselection.api.AgentReply;
 import edu.polyu.comp5511.hotelselection.api.Evaluation;
 import edu.polyu.comp5511.hotelselection.api.SessionHistory;
 import edu.polyu.comp5511.hotelselection.agent.UserPreferenceMemory;
 import edu.polyu.comp5511.hotelselection.domain.AgentSession;
 import edu.polyu.comp5511.hotelselection.domain.AgentState;
+import edu.polyu.comp5511.hotelselection.FixedDemoClockConfiguration;
 import edu.polyu.comp5511.hotelselection.domain.Hotel;
+import edu.polyu.comp5511.hotelselection.domain.MemoryPreference;
 import edu.polyu.comp5511.hotelselection.domain.HotelCandidate;
 import edu.polyu.comp5511.hotelselection.domain.HotelReview;
 import edu.polyu.comp5511.hotelselection.domain.ReviewForMatching;
@@ -30,6 +33,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -50,9 +54,11 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.reset;
@@ -60,6 +66,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+@Import(FixedDemoClockConfiguration.class)
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:history_test;MODE=MySQL;DB_CLOSE_DELAY=-1",
         "hotel.llm.base-url=http://localhost:1234/v1",
@@ -123,7 +130,8 @@ class SessionHistoryIntegrationTest {
         assertEquals(4, reply.path("evaluation").path("modelCalls").asInt());
         assertEquals(reply.path("hotelCards").size(), reply.path("evaluation").path("hardSatisfied").asInt());
         assertEquals(reply.path("hotelCards").size(), reply.path("evaluation").path("hardTotal").asInt());
-        assertEquals(0, reply.path("evaluation").path("preferenceTotal").asInt());
+        assertEquals(reply.path("hotelCards").size(), reply.path("evaluation").path("preferenceSatisfied").asInt());
+        assertEquals(reply.path("hotelCards").size(), reply.path("evaluation").path("preferenceTotal").asInt());
         assertEquals(1, reply.path("evaluation").path("requestCount").asInt());
         assertEquals(0, reply.path("evaluation").path("errorCount").asInt());
         assertEquals("杭州市", history.get(id, "hangzhou-laundry").latestReply().requirements().getCity());
@@ -185,23 +193,23 @@ class SessionHistoryIntegrationTest {
     void tieredFieldsRetainTheirMeaningAcrossStoredTurns() throws Exception {
         when(chatModel.call(any(Prompt.class)))
                 .thenReturn(textResponse("""
-                        {"patch":{"city":"杭州","priorityMaxPricePerNight":500,"maxPricePerNight":400,
-                        "priorityAmenities":["gym"],"amenities":["laundry"],
+                        {"patch":{"city":"杭州","priorityMaxPricePerNight":500,"generalMaxPricePerNight":400,
+                        "priorityAmenities":["gym"],"generalAmenities":["laundry"],
                         "secondaryAmenities":["parking"],"priorityReviewPreferences":["安静"],
-                        "reviewPreferences":["卫生"],"secondaryReviewPreferences":["服务"]},"decision":"NONE"}
+                        "generalReviewPreferences":["卫生"],"secondaryReviewPreferences":["服务"]},"decision":"NONE"}
                         """))
-                .thenReturn(textResponse("{\"patch\":{\"clearFields\":[\"maxPricePerNight\"]},\"decision\":\"NONE\"}"));
+                .thenReturn(textResponse("{\"patch\":{\"clearFields\":[\"generalMaxPricePerNight\"]},\"decision\":\"NONE\"}"));
         String id = create("tiered-fields");
         send(id, "tiered-fields", "条件");
         JsonNode second = send(id, "tiered-fields", "取消一般预算");
         assertEquals(500, second.path("requirements").path("maxPricePerNight").asInt());
-        assertTrue(second.path("requirements").path("preferredMaxPricePerNight").isNull());
+        assertTrue(second.path("requirements").path("generalMaxPricePerNight").isNull());
         var stored = history.get(id, "tiered-fields").latestReply().requirements();
         assertEquals(List.of("gym"), stored.getRequiredAmenities());
-        assertEquals(List.of("laundry"), stored.getPreferredAmenities());
+        assertEquals(List.of("laundry"), stored.getGeneralAmenities());
         assertEquals(List.of("parking"), stored.getSecondaryAmenities());
         assertEquals(List.of("安静"), stored.getPriorityReviewPreferences());
-        assertEquals(List.of("卫生"), stored.getReviewPreferences());
+        assertEquals(List.of("卫生"), stored.getGeneralReviewPreferences());
         assertEquals(List.of("服务"), stored.getSecondaryReviewPreferences());
     }
 
@@ -270,6 +278,35 @@ class SessionHistoryIntegrationTest {
         assertEquals(3, success.path("evaluation").path("modelCalls").asInt());
         assertTrue(success.path("evaluation").path("historyComplete").asBoolean());
         assertTrue(success.path("evaluation").path("hardTotal").isNull());
+    }
+
+    @Test
+    void storesEachReplyDurationAndRestoresItInConversationHistory() throws Exception {
+        when(chatModel.call(any(Prompt.class)))
+                .thenAnswer(invocation -> {
+                    Thread.sleep(40);
+                    return textResponse("{\"patch\":{},\"decision\":\"NONE\"}");
+                })
+                .thenReturn(textResponse("{\"patch\":{},\"decision\":\"NONE\"}"));
+        String id = create("reply-duration");
+        ObjectNode oldReply = json.valueToTree(history.get(id, "reply-duration").latestReply());
+        oldReply.remove("durationMillis");
+        jdbc.update("UPDATE agent_session SET latest_reply_json = ? WHERE id = ?", json.writeValueAsString(oldReply), id);
+        assertNull(history.get(id, "reply-duration").latestReply().durationMillis());
+
+        JsonNode first = send(id, "reply-duration", "第一轮");
+        JsonNode second = send(id, "reply-duration", "第二轮");
+
+        assertTrue(first.path("durationMillis").asLong() >= 40);
+        assertTrue(second.path("durationMillis").isIntegralNumber());
+        var stored = history.get(id, "reply-duration");
+        assertEquals(first.path("durationMillis").asLong(), stored.messages().get(2).durationMillis());
+        assertEquals(second.path("durationMillis").asLong(), stored.messages().get(4).durationMillis());
+        assertEquals(second.path("durationMillis").asLong(), stored.latestReply().durationMillis());
+        assertNull(stored.messages().get(0).durationMillis());
+        assertNull(stored.messages().get(1).durationMillis());
+        jdbc.update("UPDATE agent_message SET duration_millis = NULL WHERE id = ?", stored.messages().get(2).id());
+        assertNull(history.get(id, "reply-duration").messages().get(2).durationMillis());
     }
 
     @Test
@@ -428,6 +465,24 @@ class SessionHistoryIntegrationTest {
     }
 
     @Test
+    void migratesLegacyMessagesWithoutInventingDurations() {
+        DriverManagerDataSource dataSource = new DriverManagerDataSource(
+                "jdbc:h2:mem:message_migration_" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1",
+                "sa", "");
+        JdbcTemplate legacy = new JdbcTemplate(dataSource);
+        legacy.execute("""
+                CREATE TABLE agent_message (id BIGINT PRIMARY KEY, session_id VARCHAR(36) NOT NULL,
+                role VARCHAR(10) NOT NULL, content TEXT NOT NULL, created_at TIMESTAMP NOT NULL)
+                """);
+        legacy.update("INSERT INTO agent_message VALUES (1, 'old', 'agent', 'old reply', CURRENT_TIMESTAMP)");
+        ResourceDatabasePopulator schema = new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
+        schema.execute(dataSource);
+        schema.execute(dataSource);
+        assertNull(legacy.queryForObject("SELECT duration_millis FROM agent_message WHERE id = 1", Long.class));
+        assertEquals("old reply", legacy.queryForObject("SELECT content FROM agent_message WHERE id = 1", String.class));
+    }
+
+    @Test
     void hotelListEndpointReturnsOnlyHotelsAvailableForTheRequestedStay() throws Exception {
         String response = mvc.perform(get("/api/hotels")
                         .param("city", "杭州市")
@@ -546,7 +601,7 @@ class SessionHistoryIntegrationTest {
     void reviewPreferencesSurviveDateClarificationAndSessionRestore() throws Exception {
         when(chatModel.call(any(Prompt.class)))
                 .thenReturn(textResponse("""
-                        {"patch":{"city":"杭州市","reviewPreferences":["安静","卫生"],
+                        {"patch":{"city":"杭州市","generalReviewPreferences":["安静","卫生"],
                          "clarificationQuestion":"请问入住年份和退房日期？"},"decision":"NONE"}
                         """))
                 .thenReturn(textResponse("{\"patch\":{\"checkIn\":\"2026-11-20\","
@@ -555,14 +610,14 @@ class SessionHistoryIntegrationTest {
         String id = create("review-preference-user");
         JsonNode first = send(id, "review-preference-user", "杭州11月20日，安静卫生的酒店");
         assertEquals("CLARIFICATION_REQUIRED", first.path("state").asText());
-        assertEquals("安静", first.path("requirements").path("reviewPreferences").get(0).asText());
-        assertEquals("卫生", first.path("requirements").path("reviewPreferences").get(1).asText());
-        assertEquals(0, first.path("requirements").path("preferredAmenities").size());
+        assertEquals("安静", first.path("requirements").path("generalReviewPreferences").get(0).asText());
+        assertEquals("卫生", first.path("requirements").path("generalReviewPreferences").get(1).asText());
+        assertEquals(0, first.path("requirements").path("generalAmenities").size());
 
         JsonNode second = send(id, "review-preference-user", "2026年11月20日入住，11月22日退房");
-        assertEquals(2, second.path("requirements").path("reviewPreferences").size());
+        assertEquals(2, second.path("requirements").path("generalReviewPreferences").size());
         assertEquals(List.of("安静", "卫生"),
-                history.get(id, "review-preference-user").latestReply().requirements().getReviewPreferences());
+                history.get(id, "review-preference-user").latestReply().requirements().getGeneralReviewPreferences());
         assertTrue(second.path("observations").toString().contains("NO_INVENTORY"));
     }
 
@@ -570,8 +625,8 @@ class SessionHistoryIntegrationTest {
     void asksOnlyForCheckoutAndRetainsOtherRequirementsOnNextTurn() throws Exception {
         when(chatModel.call(any(Prompt.class)))
                 .thenReturn(textResponse("""
-                        {"patch":{"city":"杭州","checkIn":"2026-11-20","origin":"西湖",
-                        "reviewPreferences":["卫生","安静"]},"decision":"NONE"}
+                        {"patch":{"city":"杭州","checkIn":"2026-11-20","destination":"西湖",
+                        "generalReviewPreferences":["卫生","安静"]},"decision":"NONE"}
                         """))
                 .thenReturn(textResponse("{\"patch\":{\"checkOut\":\"2026-11-22\"},\"decision\":\"NONE\"}"));
         String id = create("checkout-clarification");
@@ -584,9 +639,9 @@ class SessionHistoryIntegrationTest {
 
         JsonNode second = send(id, "checkout-clarification", "11月22日退房");
         assertEquals("2026-11-22", second.path("requirements").path("checkOut").asText());
-        assertEquals("西湖", second.path("requirements").path("origin").asText());
+        assertEquals("西湖", second.path("requirements").path("destination").asText());
         assertEquals(List.of("卫生", "安静"),
-                history.get(id, "checkout-clarification").latestReply().requirements().getReviewPreferences());
+                history.get(id, "checkout-clarification").latestReply().requirements().getGeneralReviewPreferences());
         assertTrue(second.path("observations").toString().contains("NO_INVENTORY"));
     }
 
@@ -594,8 +649,8 @@ class SessionHistoryIntegrationTest {
     void misclassifiedQuietAndDateOnlyReplyDoNotBlockConversation() throws Exception {
         when(chatModel.call(any(Prompt.class)))
                 .thenReturn(textResponse("""
-                        {"patch":{"city":"杭州","checkIn":"2026-11-20","origin":"西湖",
-                        "amenities":["quiet"],"reviewPreferences":["卫生"]},"decision":"NONE"}
+                        {"patch":{"city":"杭州","checkIn":"2026-11-20","destination":"西湖",
+                        "generalAmenities":["quiet"],"generalReviewPreferences":["卫生"]},"decision":"NONE"}
                         """))
                 .thenReturn(textResponse("{\"patch\":{},\"decision\":\"NONE\"}"));
         String user = "quiet-followup";
@@ -604,7 +659,7 @@ class SessionHistoryIntegrationTest {
         JsonNode first = send(id, user, "找一家离杭州西湖近的，11月20日入住的卫生安静的酒店");
         assertEquals("请提供退房日期。", first.path("message").asText());
         assertEquals(0, first.path("requirements").path("unverifiedAmenities").size());
-        assertEquals(List.of("卫生", "安静"), history.get(id, user).latestReply().requirements().getReviewPreferences());
+        assertEquals(List.of("卫生", "安静"), history.get(id, user).latestReply().requirements().getGeneralReviewPreferences());
 
         JsonNode second = send(id, user, "11月22日");
         assertEquals("2026-11-20", second.path("requirements").path("checkIn").asText());
@@ -637,9 +692,9 @@ class SessionHistoryIntegrationTest {
 
         assertEquals("2026-11-21", reply.path("requirements").path("checkOut").asText());
         assertEquals(0, reply.path("requirements").path("unverifiedAmenities").size());
-        assertEquals("安静", reply.path("requirements").path("reviewPreferences").get(0).asText());
+        assertEquals("安静", reply.path("requirements").path("generalReviewPreferences").get(0).asText());
         assertTrue(reply.path("observations").toString().contains("NO_FILTER_MATCH"));
-        assertEquals(List.of("安静"), history.get(id, user).latestReply().requirements().getReviewPreferences());
+        assertEquals(List.of("安静"), history.get(id, user).latestReply().requirements().getGeneralReviewPreferences());
     }
 
     @Test
@@ -728,7 +783,7 @@ class SessionHistoryIntegrationTest {
             if (system.contains("从用户本轮原文")) {
                 return textResponse("""
                         {"patch":{"city":"杭州","checkIn":"2026-11-20","checkOut":"2026-11-21",
-                        "priorityAmenities":["laundry"],"reviewPreferences":["安静"]},"decision":"NONE"}
+                        "priorityAmenities":["laundry"],"generalReviewPreferences":["安静"]},"decision":"NONE"}
                         """);
             }
             if (system.contains("针对输入的单个评价偏好")) {
@@ -752,8 +807,31 @@ class SessionHistoryIntegrationTest {
         assertEquals(hotelId, card.path("hotelId").asLong());
         assertTrue(card.path("reasons").toString().contains("75.0% 同意、25.0% 反对"));
         assertTrue(card.path("reasons").toString().contains("不符合，以本用户最新相关评价为准"));
+        assertTrue(visitedNodes(reply).contains("review_matching"));
+        assertTrue(visitedNodes(reply).contains("hotel_list"));
+        assertTrue(!visitedNodes(reply).contains("distance_calculation"));
         assertTrue(history.get(id, "matching-integration").latestReply().hotelCards().get(0).reasons().stream()
                 .anyMatch(reason -> reason.contains("75.0% 同意、25.0% 反对")));
+    }
+
+    @Test
+    void accumulatesVisitedWorkflowNodesAcrossTurns() throws Exception {
+        when(chatModel.call(any(Prompt.class)))
+                .thenReturn(textResponse("""
+                        {"patch":{"checkIn":"2026-11-30","checkOut":"2026-12-02"},"decision":"NONE"}
+                        """))
+                .thenReturn(textResponse("{\"patch\":{\"city\":\"杭州\"},\"decision\":\"NONE\"}"));
+        String id = create("visited-nodes");
+
+        JsonNode first = send(id, "visited-nodes", "11月30日入住，12月2日退房");
+        assertEquals("requirement_analysis,memory_fetch", visitedNodes(first));
+        assertEquals("请提供目的地。", first.path("message").asText());
+
+        JsonNode second = send(id, "visited-nodes", "杭州");
+        assertEquals("requirement_analysis,hotel_list,memory_fetch", visitedNodes(second));
+        assertTrue(second.path("message").asText().contains("没有完整入住区间的库存"));
+        assertEquals(visitedNodes(second), history.get(id, "visited-nodes").latestReply().observations().get(0).summary());
+        assertEquals("visited_nodes", history.get(id, "visited-nodes").latestReply().observations().get(0).toolName());
     }
 
     @Test
@@ -779,6 +857,68 @@ class SessionHistoryIntegrationTest {
                 LocalDate.parse("2026-11-28"), LocalDate.parse("2026-11-30")), dates);
         assertEquals(300, jdbc.queryForObject("SELECT COUNT(*) FROM room_offer", Integer.class));
         assertEquals(List.of(75, 75, 75, 75), inventoryCounts);
+    }
+
+    @Test
+    void streamsEachObservationBeforeTheFinalReply() throws Exception {
+        when(memory.refresh(any(), any())).thenReturn(List.of(new MemoryPreference("AMENITY", "洗衣房")));
+        when(chatModel.call(any(Prompt.class))).thenReturn(textResponse(
+                "{\"patch\":{\"clarificationQuestion\":\"请确认城市。\"},\"decision\":\"NONE\"}"));
+        String id = create("stream-observations");
+
+        var async = mvc.perform(post("/api/agent/sessions/{id}/messages/stream", id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.TEXT_EVENT_STREAM)
+                        .content(json.writeValueAsString(Map.of("userId", "stream-observations", "text", "看看偏好"))))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        String body = mvc.perform(asyncDispatch(async)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        int memory = body.indexOf("\"toolName\":\"memory_fetch\"");
+        int analysis = body.indexOf("\"toolName\":\"requirement_analysis\"");
+        int reply = body.indexOf("event:reply");
+        assertTrue(memory >= 0 && analysis > memory && reply > analysis);
+    }
+
+    @Test
+    void storesBaselineRankingSeparatelyFromModelSessions() throws Exception {
+        String user = "baseline-history-" + UUID.randomUUID();
+        String baseline = json.readTree(mvc.perform(post("/api/agent/sessions")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("userId", user, "ranking", "baseline"))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).path("sessionId").asText();
+        String model = create(user);
+        mvc.perform(post("/api/agent/sessions")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("userId", user, "ranking", "other"))))
+                .andExpect(status().isBadRequest());
+
+        JsonNode sessions = json.readTree(mvc.perform(get("/api/agent/sessions").param("userId", user))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(2, sessions.size());
+        assertEquals("model", rankingOf(sessions, model));
+        assertEquals("baseline", rankingOf(sessions, baseline));
+    }
+
+    private String rankingOf(JsonNode sessions, String sessionId) {
+        for (JsonNode session : sessions) {
+            if (sessionId.equals(session.path("sessionId").asText())) {
+                return session.path("ranking").asText();
+            }
+        }
+        return "";
+    }
+
+    private String visitedNodes(JsonNode reply) {
+        for (JsonNode observation : reply.path("observations")) {
+            if ("visited_nodes".equals(observation.path("toolName").asText())) {
+                return observation.path("summary").asText();
+            }
+        }
+        return "";
     }
 
     private String create(String user) throws Exception {

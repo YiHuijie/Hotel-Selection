@@ -8,6 +8,7 @@
     "build": "vite build"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "vue": "^3.5.13"
   },
   "devDependencies": {

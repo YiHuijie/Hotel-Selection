@@ -1,5 +1,6 @@
 package edu.polyu.comp5511.hotelselection.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.polyu.comp5511.hotelselection.domain.DistanceEstimate;
@@ -13,17 +14,42 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 
 @Component
 public class AmapMcpDistanceProvider implements DistanceProvider {
     private static final Logger logger = LoggerFactory.getLogger(AmapMcpDistanceProvider.class);
     private static final String DEFAULT_PROTOCOL_VERSION = "2024-11-05";
+    private static final Duration RESPONSE_TIMEOUT = Duration.ofSeconds(30);
+    private static final ScheduledExecutorService RESPONSE_TIMEOUTS = Executors.newSingleThreadScheduledExecutor(task -> {
+        Thread thread = new Thread(task, "amap-mcp-timeout");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private static final ExecutorService CALLS = Executors.newCachedThreadPool(task -> {
+        Thread thread = new Thread(task, "amap-mcp-call");
+        thread.setDaemon(true);
+        return thread;
+    });
     private static final Map<String, String> ROUTE_TOOLS = Map.of(
             "walking", "maps_direction_walking",
             "driving", "maps_direction_driving",
@@ -48,7 +74,7 @@ public class AmapMcpDistanceProvider implements DistanceProvider {
 
     @Override
     public List<DistanceEstimate> getRoutes(
-            String origin,
+            String destination,
             String city,
             List<String> transportModes,
             List<Hotel> hotels) {
@@ -62,28 +88,34 @@ public class AmapMcpDistanceProvider implements DistanceProvider {
                 .toUri();
         McpSession session = new McpSession(authenticatedEndpoint);
         try {
+            logger.info("高德路线查询开始：{} 家酒店，交通方式 {}。", hotels.size(), transportModes);
             session.initialize();
-            String originLocation = geocode(session, origin, city);
+            String destinationLocation = geocode(session, destination, city);
             List<DistanceEstimate> routes = new ArrayList<>();
+            int completed = 0;
+            int total = hotels.size() * transportModes.size();
             for (Hotel hotel : hotels) {
                 if (hotel.longitude() == null || hotel.latitude() == null) {
                     throw new DistanceProviderException(
                             "候选酒店 " + hotel.id() + " 缺少经纬度，无法准确规划路线。");
                 }
-                String destination = hotel.longitude().toPlainString() + "," + hotel.latitude().toPlainString();
+                String hotelLocation = hotel.longitude().toPlainString() + "," + hotel.latitude().toPlainString();
                 for (String mode : transportModes) {
                     String tool = ROUTE_TOOLS.get(mode);
                     if (tool == null) {
                         throw new DistanceProviderException("不支持的路线交通方式：" + mode);
                     }
                     Map<String, Object> arguments = new LinkedHashMap<>();
-                    arguments.put("origin", originLocation);
-                    arguments.put("destination", destination);
+                    arguments.put("origin", hotelLocation);
+                    arguments.put("destination", destinationLocation);
                     if ("transit".equals(mode)) {
                         arguments.put("city", city);
                         arguments.put("cityd", city);
                     }
                     routes.add(parseRoute(hotel.id(), mode, session.callTool(tool, arguments)));
+                    completed++;
+                    logger.info("高德路线查询进度：{}/{}，酒店 {}，方式 {}。",
+                            completed, total, hotel.id(), mode);
                 }
             }
             return List.copyOf(routes);
@@ -105,7 +137,7 @@ public class AmapMcpDistanceProvider implements DistanceProvider {
         JsonNode response = session.callTool("maps_geo", arguments);
         JsonNode location = response.findValue("location");
         if (location == null || !location.isTextual() || !location.textValue().contains(",")) {
-            throw new DistanceProviderException("高德未能将用户起点解析为经纬度。");
+            throw new DistanceProviderException("高德未能将路线目的地解析为经纬度。");
         }
         return location.textValue();
     }
@@ -171,6 +203,75 @@ public class AmapMcpDistanceProvider implements DistanceProvider {
             instructions.add(instruction.asText());
         }
         node.elements().forEachRemaining(child -> collectInstructions(child, instructions));
+    }
+
+    private String readResponse(MediaType contentType, InputStream input) {
+        if (input == null) {
+            return "";
+        }
+        ScheduledFuture<?> timeout = RESPONSE_TIMEOUTS.schedule(() -> {
+            try {
+                input.close();
+            } catch (IOException ignored) {
+                // Closing the stream unblocks the read below.
+            }
+        }, RESPONSE_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+        try {
+            if (contentType != null && MediaType.TEXT_EVENT_STREAM.includes(contentType)) {
+                return readEventStream(input);
+            }
+            return readJsonDocument(input);
+        } catch (IOException exception) {
+            if (timeout.isDone()) {
+                throw new DistanceProviderException("高德 MCP 在 " + RESPONSE_TIMEOUT.toSeconds() + " 秒内没有返回结果。", exception);
+            }
+            throw new DistanceProviderException("高德 MCP 读取响应失败。", exception);
+        } finally {
+            timeout.cancel(false);
+        }
+    }
+
+    private String readEventStream(InputStream input) throws IOException {
+        BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8));
+        StringBuilder event = new StringBuilder();
+        StringBuilder data = new StringBuilder();
+        String line;
+        while ((line = reader.readLine()) != null) {
+            event.append(line).append('\n');
+            if (line.isEmpty()) {
+                if (!data.isEmpty()) {
+                    return event.toString();
+                }
+                continue;
+            }
+            if (line.startsWith("data:")) {
+                if (!data.isEmpty()) {
+                    data.append('\n');
+                }
+                data.append(line.substring("data:".length()).stripLeading());
+            }
+        }
+        return event.toString();
+    }
+
+    private String readJsonDocument(InputStream input) throws IOException {
+        BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8));
+        StringBuilder json = new StringBuilder();
+        String line;
+        while ((line = reader.readLine()) != null) {
+            json.append(line).append('\n');
+            String text = json.toString().strip();
+            if (text.isEmpty()) {
+                continue;
+            }
+            try {
+                objectMapper.readTree(text);
+                return text;
+            } catch (JsonProcessingException ignored) {
+                // The JSON value is still incomplete.
+            }
+        }
+        return json.toString();
     }
 
     private JsonNode parseMcpBody(String body) {
@@ -288,16 +389,36 @@ public class AmapMcpDistanceProvider implements DistanceProvider {
                 request.header("Mcp-Session-Id", sessionId);
                 request.header("MCP-Protocol-Version", protocolVersion);
             }
-            McpHttpResponse response = request.exchange((httpRequest, clientResponse) -> {
+            Future<McpHttpResponse> pending = CALLS.submit(() -> request.exchange((httpRequest, clientResponse) -> {
                 HttpStatusCode status = clientResponse.getStatusCode();
-                String body = new String(clientResponse.getBody().readAllBytes(),
-                        java.nio.charset.StandardCharsets.UTF_8);
-                String responseSessionId = clientResponse.getHeaders().getFirst("Mcp-Session-Id");
                 if (!status.is2xxSuccessful()) {
                     throw new DistanceProviderException("高德 MCP 返回 HTTP " + status.value() + ".");
                 }
+                String body = readResponse(clientResponse.getHeaders().getContentType(), clientResponse.getBody());
+                String responseSessionId = clientResponse.getHeaders().getFirst("Mcp-Session-Id");
                 return new McpHttpResponse(body, responseSessionId);
-            });
+            }));
+            McpHttpResponse response;
+            try {
+                response = pending.get(RESPONSE_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+            } catch (TimeoutException exception) {
+                pending.cancel(true);
+                throw new DistanceProviderException(
+                        "高德 MCP 在 " + RESPONSE_TIMEOUT.toSeconds() + " 秒内没有返回结果。", exception);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                pending.cancel(true);
+                throw new DistanceProviderException("高德 MCP 请求被中断。", exception);
+            } catch (ExecutionException exception) {
+                Throwable cause = exception.getCause() == null ? exception : exception.getCause();
+                if (cause instanceof DistanceProviderException failure) {
+                    throw failure;
+                }
+                if (cause instanceof RuntimeException failure) {
+                    throw failure;
+                }
+                throw new DistanceProviderException("高德 MCP 请求或响应处理失败。", cause);
+            }
             if (response.sessionId() != null) {
                 sessionId = response.sessionId();
             }

@@ -17,13 +17,13 @@ import java.util.Optional;
 public interface AgentSessionMapper {
     @Insert("""
             INSERT INTO agent_session (id, user_id, title, state, pending_relaxation,
-                requirements_json, latest_reply_json, created_at, updated_at, workflow_version)
+                requirements_json, latest_reply_json, created_at, updated_at, workflow_version, ranking)
             VALUES (#{id}, #{userId}, NULL, #{state}, NULL, #{requirementsJson}, #{replyJson},
-                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 2)
+                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 2, #{ranking})
             """)
     void insertSession(@Param("id") String id, @Param("userId") String userId,
                        @Param("state") String state, @Param("requirementsJson") String requirementsJson,
-                       @Param("replyJson") String replyJson);
+                       @Param("replyJson") String replyJson, @Param("ranking") String ranking);
 
     @Select("""
             SELECT id, user_id, title, state, pending_relaxation, requirements_json, latest_reply_json,
@@ -40,10 +40,13 @@ public interface AgentSessionMapper {
     Optional<AgentSessionRow> findForUpdate(@Param("id") String id, @Param("userId") String userId);
 
     @Select("""
-            SELECT id AS session_id, title, created_at, updated_at FROM agent_session
+            SELECT id AS session_id, title, created_at, updated_at, ranking FROM agent_session
             WHERE user_id = #{userId} ORDER BY updated_at DESC, id DESC
             """)
     List<SessionSummary> list(@Param("userId") String userId);
+
+    @Update("UPDATE agent_session SET ranking = #{ranking} WHERE id = #{id} AND user_id = #{userId}")
+    void updateRanking(@Param("id") String id, @Param("userId") String userId, @Param("ranking") String ranking);
 
     @Update("""
             UPDATE agent_session SET state = #{state}, pending_relaxation = #{pending},
@@ -60,13 +63,14 @@ public interface AgentSessionMapper {
     void touch(@Param("id") String id, @Param("userId") String userId);
 
     @Insert("""
-            INSERT INTO agent_message (session_id, role, content, created_at)
-            VALUES (#{sessionId}, #{role}, #{text}, CURRENT_TIMESTAMP)
+            INSERT INTO agent_message (session_id, role, content, created_at, duration_millis)
+            VALUES (#{sessionId}, #{role}, #{text}, CURRENT_TIMESTAMP, #{durationMillis})
             """)
-    void insertMessage(@Param("sessionId") String sessionId, @Param("role") String role, @Param("text") String text);
+    void insertMessage(@Param("sessionId") String sessionId, @Param("role") String role,
+                       @Param("text") String text, @Param("durationMillis") Long durationMillis);
 
     @Select("""
-            SELECT id, role, content AS text, created_at FROM agent_message
+            SELECT id, role, content AS text, created_at, duration_millis FROM agent_message
             WHERE session_id = #{sessionId} ORDER BY id
             """)
     List<ConversationMessage> messages(@Param("sessionId") String sessionId);

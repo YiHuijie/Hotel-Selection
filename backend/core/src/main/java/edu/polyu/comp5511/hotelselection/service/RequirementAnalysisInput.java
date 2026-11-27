@@ -1,5 +1,7 @@
 package edu.polyu.comp5511.hotelselection.service;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -8,17 +10,17 @@ public record RequirementAnalysisInput(
         String checkIn,
         String checkOut,
         BigDecimal maxPricePerNight,
-        BigDecimal preferredMaxPricePerNight,
+        BigDecimal generalMaxPricePerNight,
         Boolean preferNearTransit,
         List<String> requiredAmenities,
-        List<String> preferredAmenities,
+        List<String> generalAmenities,
         List<String> clearFields,
         String clarificationQuestion,
-        String origin,
+        @JsonAlias("origin") String destination,
         List<String> transportModes,
-        List<String> reviewPreferences,
+        List<String> generalReviewPreferences,
         BigDecimal minPricePerNight,
-        BigDecimal preferredMinPricePerNight,
+        BigDecimal generalMinPricePerNight,
         BigDecimal secondaryMinPricePerNight,
         BigDecimal secondaryMaxPricePerNight,
         List<String> priorityReviewPreferences,
@@ -26,13 +28,13 @@ public record RequirementAnalysisInput(
         List<String> secondaryAmenities) {
     public RequirementAnalysisInput(
             String city, String checkIn, String checkOut,
-            BigDecimal maxPricePerNight, BigDecimal preferredMaxPricePerNight, Boolean preferNearTransit,
-            List<String> requiredAmenities, List<String> preferredAmenities, List<String> clearFields,
-            String clarificationQuestion, String origin, List<String> transportModes,
-            List<String> reviewPreferences) {
-        this(city, checkIn, checkOut, maxPricePerNight, preferredMaxPricePerNight, preferNearTransit,
-                requiredAmenities, preferredAmenities, clearFields, clarificationQuestion, origin,
-                transportModes, reviewPreferences, null, null, null, null, null, null, null);
+            BigDecimal maxPricePerNight, BigDecimal generalMaxPricePerNight, Boolean preferNearTransit,
+            List<String> requiredAmenities, List<String> generalAmenities, List<String> clearFields,
+            String clarificationQuestion, String destination, List<String> transportModes,
+            List<String> generalReviewPreferences) {
+        this(city, checkIn, checkOut, maxPricePerNight, generalMaxPricePerNight, preferNearTransit,
+                requiredAmenities, generalAmenities, clearFields, clarificationQuestion, destination,
+                transportModes, generalReviewPreferences, null, null, null, null, null, null, null);
     }
 
     public RequirementAnalysisInput(
@@ -40,14 +42,14 @@ public record RequirementAnalysisInput(
             String checkIn,
             String checkOut,
             BigDecimal maxPricePerNight,
-            BigDecimal preferredMaxPricePerNight,
+            BigDecimal generalMaxPricePerNight,
             Boolean preferNearTransit,
             List<String> requiredAmenities,
-            List<String> preferredAmenities,
+            List<String> generalAmenities,
             List<String> clearFields,
             String clarificationQuestion) {
-        this(city, checkIn, checkOut, maxPricePerNight, preferredMaxPricePerNight,
-                preferNearTransit, requiredAmenities, preferredAmenities, clearFields,
+        this(city, checkIn, checkOut, maxPricePerNight, generalMaxPricePerNight,
+                preferNearTransit, requiredAmenities, generalAmenities, clearFields,
                 clarificationQuestion, null, null, null);
     }
 }

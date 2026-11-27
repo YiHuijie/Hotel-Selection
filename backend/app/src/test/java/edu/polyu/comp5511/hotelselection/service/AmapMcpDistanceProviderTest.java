@@ -64,7 +64,7 @@ class AmapMcpDistanceProviderTest {
                 .andExpect(content().json("""
                         {"jsonrpc":"2.0","id":3,"method":"tools/call",
                          "params":{"name":"maps_direction_walking",
-                           "arguments":{"origin":"120.1,30.2","destination":"120.3,30.4"}}}
+                           "arguments":{"origin":"120.3,30.4","destination":"120.1,30.2"}}}
                         """))
                 .andRespond(withSuccess("""
                         event: message

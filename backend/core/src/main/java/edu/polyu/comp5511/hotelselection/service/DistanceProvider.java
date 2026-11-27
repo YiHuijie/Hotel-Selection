@@ -7,7 +7,7 @@ import java.util.List;
 
 public interface DistanceProvider {
     List<DistanceEstimate> getRoutes(
-            String origin,
+            String destination,
             String city,
             List<String> transportModes,
             List<Hotel> hotels);

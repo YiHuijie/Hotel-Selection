@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS agent_session (
 );
 
 ALTER TABLE agent_session ADD COLUMN IF NOT EXISTS workflow_version INT NOT NULL DEFAULT 1;
+ALTER TABLE agent_session ADD COLUMN IF NOT EXISTS ranking VARCHAR(20) NOT NULL DEFAULT 'model';
 
 CREATE TABLE IF NOT EXISTS agent_message (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -108,8 +109,11 @@ CREATE TABLE IF NOT EXISTS agent_message (
     role VARCHAR(10) NOT NULL,
     content TEXT NOT NULL,
     created_at TIMESTAMP NOT NULL,
+    duration_millis BIGINT,
     FOREIGN KEY (session_id) REFERENCES agent_session(id) ON DELETE CASCADE
 );
+
+ALTER TABLE agent_message ADD COLUMN IF NOT EXISTS duration_millis BIGINT;
 
 CREATE TABLE IF NOT EXISTS session_evaluation (
     session_id VARCHAR(36) PRIMARY KEY,

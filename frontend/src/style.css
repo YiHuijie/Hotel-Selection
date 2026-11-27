@@ -60,6 +60,10 @@ button { cursor: pointer; }
 .brand-mark { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: var(--green); font-family: Georgia, serif; font-size: 17px; }
 .topbar-meta { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 8px; }
 .status-dot { width: 7px; height: 7px; border-radius: 50%; background: #83aa8a; }
+.language-switch { margin-left: 8px; padding: 7px 11px; border: 1px solid var(--line); border-radius: 7px; color: var(--green); background: #fff; font-size: 12px; white-space: nowrap; }
+.language-switch:hover { background: var(--pale); }
+.translation-status { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 10px 0; color: #64746a; font-size: 11px; line-height: 1.5; }
+.translation-status button { padding: 0; border: 0; color: var(--green); background: transparent; text-decoration: underline; }
 
 .hero { padding: 16px 0; max-width: 650px; }
 .eyebrow { margin: 0 0 11px; color: #89968c; font-size: 9px; font-weight: 700; letter-spacing: .16em; }
@@ -167,6 +171,7 @@ button { cursor: pointer; }
 .message p { margin: 2px 0 0; max-width: 460px; color: #536159; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .message.user p { color: var(--ink); }
 .message-body { display: grid; gap: 8px; min-width: 0; width: min(100%, 460px); }
+.message-duration { color: var(--muted); font-size: 10px; }
 .message-hotel-cards { display: grid; gap: 8px; }
 .message-hotel-card { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 10px; width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); text-align: left; }
 .message-hotel-card:hover, .message-hotel-card:focus-visible { border-color: #9bb9a2; background: #fbfdfb; }
@@ -197,8 +202,15 @@ button { cursor: pointer; }
 
 .observations { margin-top: 18px; padding: 12px 13px; border-radius: 9px; background: #f8faf7; }
 .observations .eyebrow { margin-bottom: 9px; }
-.observation { display: grid; grid-template-columns: 7px 100px 1fr; gap: 8px; align-items: start; color: #768178; font-size: 9px; line-height: 1.4; margin-top: 6px; }
+.observation { display: grid; grid-template-columns: 7px 100px minmax(0, 1fr); gap: 8px; align-items: start; color: #768178; font-size: 9px; line-height: 1.4; margin-top: 6px; }
+.observation > * { min-width: 0; }
+.observation.visited-nodes { grid-template-columns: 7px 108px minmax(0, 1fr); }
 .observation strong { color: #506258; text-transform: capitalize; font-weight: 600; }
+.observation-analysis { display: grid; gap: 6px; }
+.observation-parameters { display: grid; gap: 3px; }
+.observation-parameters > span { display: flex; flex-wrap: wrap; gap: 2px 6px; }
+.observation-parameters em { color: #506258; font-style: normal; }
+.observation-parameters em::after { content: "："; }
 .observation-indicator { width: 6px; height: 6px; margin-top: 3px; border-radius: 50%; background: #83aa8a; }
 .observation-indicator.no_results, .observation-indicator.no_matches { background: #d59265; }
 .evaluation { margin-top: 16px; padding-top: 13px; border-top: 1px solid #e1e9e1; }
@@ -232,6 +244,7 @@ button { cursor: pointer; }
 .hotel-stats strong small { font-size: 9px; color: #7e8d82; font-weight: 400; }
 .hotel-stats span { color: #9ba49d; font-size: 8px; }
 .reasons { padding: 0 0 0 14px; margin: 10px 0 7px; color: #78857c; font-size: 9px; line-height: 1.6; }
+.card-evidence { margin: 0 0 6px; color: #536b59; font-size: 9px; line-height: 1.5; overflow-wrap: anywhere; }
 .reasons li::marker { color: #96b19b; }
 .feedback-link { padding: 7px 0 0; border: 0; background: transparent; color: var(--green); font-size: 9px; font-weight: 600; }
 .feedback-link span { padding-left: 4px; }
@@ -268,11 +281,11 @@ footer span:first-child { letter-spacing: .14em; font-weight: 700; }
   .sidebar .brand { padding: 0 2px 11px; font-size: 18px; }
   .sidebar .brand-mark { width: 26px; height: 26px; }
   .sidebar-label, .sidebar-footer { display: none; }
-  .sidebar-nav { display: flex; gap: 4px; }
-  .sidebar-nav button { justify-content: center; width: auto; padding: 10px 12px; font-size: 11px; }
+  .sidebar-nav { display: flex; flex-wrap: wrap; gap: 4px; }
+  .sidebar-nav button { justify-content: center; width: auto; flex: 1 1 72px; padding: 10px 8px; font-size: 11px; }
   .nav-icon { font-size: 16px; }
   .main-content { width: 100%; padding: 0 13px; }
-  .topbar { height: 56px; }
+  .topbar { min-height: 56px; height: auto; gap: 8px; }
   .topbar-meta { display: flex; }
   .topbar-meta > span { display: none; }
   .hero { padding: 27px 0; }

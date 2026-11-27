@@ -1,5 +1,6 @@
 package edu.polyu.comp5511.hotelselection.persistence;
 
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -33,11 +34,15 @@ public interface PreferenceMemoryMapper {
             SELECT 'MESSAGE' AS sourceType, m.id AS sourceId, m.content, m.created_at AS occurredAt
             FROM agent_message m JOIN agent_session s ON s.id = m.session_id
             WHERE s.user_id = #{userId} AND m.role = 'user'
-            UNION ALL
-            SELECT 'REVIEW' AS sourceType, id AS sourceId, content, created_at AS occurredAt
-            FROM review WHERE user_id = #{userId}
             """)
     List<SourceEvent> sourceEvents(@Param("userId") String userId);
+
+    @Delete("""
+            DELETE FROM user_preference_event
+            WHERE user_id = #{userId} AND source_type = #{sourceType} AND source_id = #{sourceId}
+            """)
+    void deleteEvent(@Param("userId") String userId, @Param("sourceType") String sourceType,
+            @Param("sourceId") long sourceId);
 
     @Select("""
             SELECT source_type AS sourceType, source_id AS sourceId, occurred_at AS occurredAt,

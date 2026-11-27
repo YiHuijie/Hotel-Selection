@@ -2,6 +2,7 @@ package edu.polyu.comp5511.hotelselection.agent;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import edu.polyu.comp5511.hotelselection.FixedDemoClockConfiguration;
 import edu.polyu.comp5511.hotelselection.domain.MemoryPreference;
 import edu.polyu.comp5511.hotelselection.service.SessionHistoryService;
 import org.junit.jupiter.api.BeforeEach;
@@ -13,6 +14,7 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;
@@ -29,6 +31,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
 
+@Import(FixedDemoClockConfiguration.class)
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:preference_memory_test;MODE=MySQL;DB_CLOSE_DELAY=-1",
         "hotel.llm.base-url=http://localhost:1234/v1",
@@ -50,10 +53,10 @@ class PreferenceMemoryIntegrationTest {
     }
 
     @Test
-    void countsMessagesAndReviewsUpdatesTopTwoAndRetainsDeletedHistory() throws Exception {
+    void countsSessionMessagesAndDropsPreferencesFromDeletedSessions() throws Exception {
         when(model.call(any(Prompt.class))).thenAnswer(invocation -> {
             Prompt prompt = invocation.getArgument(0);
-            if (!prompt.getInstructions().get(0).getText().contains("从每条历史用户需求")) {
+            if (!prompt.getInstructions().get(0).getText().contains("从每条仍保留的会话用户消息")) {
                 return response("{\"patch\":{},\"decision\":\"NONE\"}");
             }
             extractionCalls.incrementAndGet();
@@ -84,13 +87,15 @@ class PreferenceMemoryIntegrationTest {
         assertEquals(Set.of("安静", "洗衣房"), values(memory.refresh(user)));
         assertEquals(calls, extractionCalls.get());
         sessions.delete(first, user);
-        assertEquals(Set.of("安静", "洗衣房"), values(memory.refresh(user)));
+        assertEquals(Set.of("洗衣房"), values(memory.refresh(user)));
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM user_preference_event WHERE user_id = ?",
+                Integer.class, user));
 
         sessions.send(second, user, "卫生好");
         sessions.send(second, user, "卫生要好");
         sessions.send(second, user, "卫生整洁");
         assertEquals(Set.of("卫生", "洗衣房"), values(memory.refresh(user)));
-        assertEquals(8, jdbc.queryForObject("SELECT COUNT(*) FROM user_preference_event WHERE user_id = ?",
+        assertEquals(5, jdbc.queryForObject("SELECT COUNT(*) FROM user_preference_event WHERE user_id = ?",
                 Integer.class, user));
         assertEquals(2, json.readTree(jdbc.queryForObject(
                 "SELECT preferences_json FROM user_preference_memory WHERE user_id = ?", String.class, user)).size());
@@ -102,7 +107,7 @@ class PreferenceMemoryIntegrationTest {
     void invalidExtractionRollsBackMessageAndMemory() {
         when(model.call(any(Prompt.class))).thenAnswer(invocation -> {
             Prompt prompt = invocation.getArgument(0);
-            return response(prompt.getInstructions().get(0).getText().contains("从每条历史用户需求")
+            return response(prompt.getInstructions().get(0).getText().contains("从每条仍保留的会话用户消息")
                     ? "{\"events\":[]}" : "{\"patch\":{},\"decision\":\"NONE\"}");
         });
         String user = "memory-invalid-" + UUID.randomUUID();
@@ -154,7 +159,7 @@ class PreferenceMemoryIntegrationTest {
                             + "\"checkOut\":\"2026-11-21\"},\"decision\":\"NONE\"}"
                         : "{\"patch\":{},\"decision\":\"NONE\"}");
             }
-            if (system.contains("从每条历史用户需求")) {
+            if (system.contains("从每条仍保留的会话用户消息")) {
                 var result = json.createObjectNode();
                 var events = result.putArray("events");
                 input.path("events").forEach(event -> {

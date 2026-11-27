@@ -29,6 +29,8 @@ hotel:
     base-url: ${HOTEL_LLM_BASE_URL:https://api.openai.com}
     api-key: ${HOTEL_LLM_API_KEY:}
     model: ${HOTEL_LLM_MODEL:}
+    connect-timeout: ${HOTEL_LLM_CONNECT_TIMEOUT:10s}
+    read-timeout: ${HOTEL_LLM_READ_TIMEOUT:60s}
   maps:
     amap:
       api-key: ${amap_key:}

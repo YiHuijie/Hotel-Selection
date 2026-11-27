@@ -101,7 +101,7 @@ class HotelSkillServiceTest {
                 session.getRequirements(), List.of(candidate)).candidates();
 
         assertEquals(List.of(), eligible);
-        assertEquals(new BigDecimal("240"), session.getRequirements().getPreferredMaxPricePerNight());
+        assertEquals(new BigDecimal("240"), session.getRequirements().getGeneralMaxPricePerNight());
     }
 
     @Test
@@ -153,7 +153,7 @@ class HotelSkillServiceTest {
         skills.applyRequirementAnalysis(session, new RequirementAnalysisInput(
                 "杭州市", "2026-12-10", "2026-12-12",
                 null, null, false, List.of(), List.of(), List.of(), null));
-        session.getRequirements().setPreferredMinPricePerNight(new BigDecimal("150"));
+        session.getRequirements().setGeneralMinPricePerNight(new BigDecimal("150"));
         session.getRequirements().setSecondaryMaxPricePerNight(new BigDecimal("250"));
         session.getRequirements().getPriorityReviewPreferences().add("安静");
         session.getRequirements().getSecondaryAmenities().add("gym");
@@ -236,8 +236,8 @@ class HotelSkillServiceTest {
                 "杭州市", null, null, null, null, null,
                 null, List.of("breakfast", "安静", "卫生"), null, null));
 
-        assertEquals(List.of("breakfast"), session.getRequirements().getPreferredAmenities());
-        assertEquals(List.of("安静", "卫生"), session.getRequirements().getReviewPreferences());
+        assertEquals(List.of("breakfast"), session.getRequirements().getGeneralAmenities());
+        assertEquals(List.of("安静", "卫生"), session.getRequirements().getGeneralReviewPreferences());
         assertThrows(ResponseStatusException.class, () -> skills.applyRequirementAnalysis(session,
                 new RequirementAnalysisInput(null, null, null, null, null, null,
                         List.of("安静"), null, null, null)));
@@ -261,17 +261,21 @@ class HotelSkillServiceTest {
                 1, 10, "King", "Hotel", "杭州市", "Central", 4.5,
                 new BigDecimal("180"), null, true, true, "gym", 90, 0.8, List.of(),
                 List.of("符合排序证据"));
+        session.getRequirements().getUnverifiedAmenities().add("pool");
         when(hotelMapper.findById(1)).thenReturn(Optional.of(hotel));
 
         var card = skills.getRecommendationCards(session.getRequirements(), List.of(candidate),
                 List.of(1L), List.of(recommendation)).get(0);
 
         assertTrue(card.satisfiedRequiredConditions().contains("必需设施：毛巾"));
+        assertTrue(card.satisfiedPreferences().contains("优先最高价格：200（房价 180）"));
+        assertTrue(card.satisfiedPreferences().contains("优先设施：毛巾"));
         assertTrue(card.unmetPreferences().contains("偏好预算：房价 180 高于 150"));
         assertTrue(card.unmetPreferences().contains("偏好设施：健身房"));
         assertTrue(card.unknownPreferences().contains("靠近公共交通：缺少可核验的站点距离数据"));
         assertTrue(card.unknownPreferences().contains("偏好设施：早餐（数据未知）"));
         assertTrue(card.unknownPreferences().contains("偏好设施：停车场（数据未知）"));
+        assertTrue(card.unknownPreferences().contains("无法识别的设施：pool（未知）"));
     }
 
     @Test
